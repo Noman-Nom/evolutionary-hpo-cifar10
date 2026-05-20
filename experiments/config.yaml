@@ -1,0 +1,72 @@
+experiment:
+  name: "EvoHPO_CIFAR10"
+  device: "cuda"
+  seeds: [42, 123, 999]
+  output_dir: "../results"
+  n_evaluations: 30          # equal budget: RS=30 trials, GA=10pop×3gen
+
+search_space:
+  learning_rate:
+    type: float
+    min: 0.0001
+    max: 0.01
+    scale: log
+  batch_size:
+    type: int
+    min: 128
+    max: 512
+    scale: log
+  conv_channels_base:
+    type: int
+    min: 32
+    max: 128
+    scale: log
+  num_conv_blocks:
+    type: int
+    min: 2
+    max: 4
+    scale: linear
+  fc_hidden:
+    type: int
+    min: 128
+    max: 512
+    scale: linear
+  dropout:
+    type: float
+    min: 0.1
+    max: 0.5
+    scale: linear
+  weight_decay:
+    type: float
+    min: 0.00001
+    max: 0.001
+    scale: log
+
+training:
+  # Phase 1: proxy signal — fixed LR, no scheduler, 30 epochs max.
+  # Goal is ranking configs reliably, not peak accuracy.
+  # Bergstra & Bengio (2012) justify short proxy budgets for HPO.
+  phase1_max_epochs: 15
+  phase1_patience: 5
+
+  # Phase 2: full convergence of best config found.
+  # CosineAnnealingLR from epoch 1 to 150, eta_min=1e-6.
+  # CIFAR-10 with Adam saturates by ~120 epochs; 150 + patience 25 is safe.
+  phase2_max_epochs: 150
+  phase2_patience: 25
+
+optimizers:
+  random_search:
+    enabled: false             # use --optimizer flag to enable
+
+  genetic_algorithm:
+    enabled: false             # use --optimizer flag to enable
+    population_size: 10        # Gen0=10 evals, then 2 gens×10 offspring = 30 total
+    crossover_prob: 0.9
+    mutation_prob: 0.2
+    mutation_sigma: 0.15       # initial Gaussian std in [0,1] unit space
+    mutation_sigma_min: 0.02   # floor — prevents sigma collapsing to zero
+    tournament_size: 3
+    elitism_k: 2               # top-2 always survive unchanged
+    adaptive_mutation: true
+    adaptive_every: 2          # check stagnation every 2 generations

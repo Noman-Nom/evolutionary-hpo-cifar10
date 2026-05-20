@@ -1,0 +1,55 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.Python
+
+# Virtual Environment
+venv/
+env/
+ENV/
+.venv/
+
+# Distribution / packaging
+dist/
+build/
+*.egg-info/
+*.egg
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb
+
+# Data & Results
+results/*/
+*.pth
+*.pt
+*.pkl
+*.npy
+*.npz
+data/cifar-10-batches-py/
+data/cifar-10-python.tar.gz
+data/cifar10/
+
+# Logs
+*.log
+runs/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+*.env
+
+# Plots (generated)
+publication_plots/
+*.pdf
+*.png
