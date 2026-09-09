@@ -77,7 +77,7 @@ def make_objective(cfg: Dict, device: torch.device, base_seed: int,
             train_loader, val_loader,
             max_epochs=tc["phase1_max_epochs"],
             patience=tc["phase1_patience"],
-            print_every=tc["phase1_max_epochs"] + 1,  # silent in Phase 1
+            print_every=2,
         )
         print(f"    => val_acc={best_val:.4f}", flush=True)
         return best_val

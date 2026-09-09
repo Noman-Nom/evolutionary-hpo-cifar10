@@ -1,0 +1,114 @@
+Session Summary — Evolutionary HPO for CIFAR-10
+What This Project Is
+Thesis: "Hyperparameter Optimization of Neural Networks using Evolutionary Algorithms"
+
+You already had RS, PSO, BO results from an old project
+This new project adds Genetic Algorithm (GA) — the true evolutionary algorithm
+Project lives at: https://github.com/Noman-Nom/evolutionary-hpo-cifar10.git
+Problems We Solved (Windows → Ubuntu Migration)
+Problem 1: Training was 777 seconds/epoch
+Cause: PyTorch DataLoader with num_workers=2 on Windows was hanging. Fell back to num_workers=0 which ran PIL image transforms in the main thread — very slow.
+Fix: GPU-resident data loading — all 50,000 CIFAR-10 images loaded into GPU VRAM once at session start (739 MB). Zero CPU-GPU transfer per batch.
+
+Problem 2: Still 312 seconds/epoch after GPU data fix
+Cause: .item() calls inside _augment_batch() in data/loaders.py were forcing CPU-GPU synchronization on every batch. On Windows WDDM mode, each sync is extremely expensive.
+Fix:
+
+Flip: replaced with torch.where on GPU — zero sync
+Crop offsets: generate with int(torch.randint(...)) on CPU — no GPU sync
+Problem 3: 422 more GPU syncs per epoch from trainer
+Cause: loss.item() and (out.argmax(1) == y).sum().item() were called inside the training loop — once per batch = 176 train + 35 val = 211 batches × 2 calls = 422 GPU syncs per epoch.
+Fix: Accumulate total_loss and correct as GPU tensors, call .item() only twice at the end of the epoch.
+
+Result of all fixes
+GPU syncs/epoch
+Before	~950
+After	4
+On Ubuntu (no WDDM): Expected 3-5× faster than Windows. Target: 30-60 sec/epoch.
+
+Current State of Key Files
+data/loaders.py — _augment_batch function
+
+def _augment_batch(x):
+    B = x.size(0)
+    # Flip — pure GPU, no sync
+    flip = (torch.rand(B, 1, 1, 1, device=x.device) < 0.5).expand_as(x)
+    x = torch.where(flip, x.flip(-1), x)
+    # Crop — offsets on CPU, no GPU sync
+    x = F.pad(x, [4, 4, 4, 4], mode="reflect")
+    top  = int(torch.randint(0, 8, (1,)))
+    left = int(torch.randint(0, 8, (1,)))
+    x = x[:, :, top:top + 32, left:left + 32]
+    return x.contiguous()
+utils/trainer.py — _run_epoch function
+
+# Accumulate on GPU — only .item() twice at epoch end
+total_loss = torch.zeros(1, device=self.device)
+correct    = torch.zeros(1, device=self.device, dtype=torch.long)
+# ... inside loop: NO .item() calls ...
+total_loss += loss.detach() * y.size(0)
+correct    += (out.detach().argmax(1) == y).sum()
+# ... after loop:
+return total_loss.item() / total, correct.item() / total
+Exact Commands to Run on Ubuntu
+1. Setup (one time)
+
+# Install NVIDIA driver
+sudo apt update && sudo ubuntu-drivers autoinstall && sudo reboot
+
+# After reboot — verify GPU
+nvidia-smi
+
+# Clone project
+git clone https://github.com/Noman-Nom/evolutionary-hpo-cifar10.git
+cd evolutionary-hpo-cifar10
+
+# Create venv
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+
+# Verify PyTorch sees GPU
+python -c "import torch; print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0))"
+2. Speed benchmark first (confirm Ubuntu is fast)
+
+source venv/bin/activate
+python -c "
+import torch, time
+from data.loaders import preload_cifar10, get_cifar10_loaders
+from models.cnn import create_cnn_from_config
+from utils.trainer import ModelTrainer
+
+device = torch.device('cuda')
+X_tr, Y_tr, X_te, Y_te = preload_cifar10('./data/cifar10', device)
+train_loader, val_loader, _ = get_cifar10_loaders(256, X_tr, Y_tr, X_te, Y_te)
+cfg = {'learning_rate':0.003,'batch_size':256,'conv_channels_base':64,
+       'num_conv_blocks':3,'fc_hidden':256,'dropout':0.3,'weight_decay':1e-4}
+model = create_cnn_from_config(cfg).to(device)
+import torch.optim as optim
+opt = optim.Adam(model.parameters(), lr=0.003)
+trainer = ModelTrainer(model, device, opt)
+t = time.time()
+trainer._run_epoch(train_loader, train=True)
+print(f'1 epoch = {time.time()-t:.1f}s')
+"
+3. Run GA — one seed at a time
+
+# Seed 42
+python experiments/run_experiment.py --optimizer genetic_algorithm --seeds 42
+
+# After it finishes — Seed 123
+python experiments/run_experiment.py --optimizer genetic_algorithm --seeds 123
+
+# After it finishes — Seed 999
+python experiments/run_experiment.py --optimizer genetic_algorithm --seeds 999
+What Results to Expect
+Each trial prints: config used + final val_acc
+Phase 1: 30 trials × 15 epochs max each
+Phase 2: best config retrained for 150 epochs with CosineAnnealingLR
+Results saved to results/EvoHPO_CIFAR10_<timestamp>/
+If Something Goes Wrong on Ubuntu
+CUDA not found: nvidia-smi — if blank, driver not installed. Re-run sudo ubuntu-drivers autoinstall
+Out of memory: Edit experiments/config.yaml → reduce conv_channels_base max to 64
+Slow training still: Run benchmark script above, share the epoch time — we'll debug further
+That's everything. On Ubuntu just open Claude Code, open the project folder, and say "resume from session summary — set up and run GA seed 42" and share this summary.

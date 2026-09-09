@@ -46,14 +46,13 @@ training:
   # Phase 1: proxy signal — fixed LR, no scheduler, 30 epochs max.
   # Goal is ranking configs reliably, not peak accuracy.
   # Bergstra & Bengio (2012) justify short proxy budgets for HPO.
-  phase1_max_epochs: 15
-  phase1_patience: 5
+  phase1_max_epochs: 10
+  phase1_patience: 3
 
   # Phase 2: full convergence of best config found.
-  # CosineAnnealingLR from epoch 1 to 150, eta_min=1e-6.
-  # CIFAR-10 with Adam saturates by ~120 epochs; 150 + patience 25 is safe.
-  phase2_max_epochs: 150
-  phase2_patience: 25
+  # CosineAnnealingLR from epoch 1 to 80, eta_min=1e-6.
+  phase2_max_epochs: 80
+  phase2_patience: 15
 
 optimizers:
   random_search:
